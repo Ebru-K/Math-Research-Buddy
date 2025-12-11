@@ -1,92 +1,151 @@
-# Math Research Assistant - CrewAI Multi-Agent System with RAG & Reflection
-# Assignment: Multi-Agent Research and Summarization System for Mathematical Enquiries
+# ═══════════════════════════════════════════════════════════════════════════════
+# Mathematical Research Assistant - Multi-Agent AI System
+# ═══════════════════════════════════════════════════════════════════════════════
+# An intelligent system that combines RAG (Retrieval-Augmented Generation),
+# multi-agent collaboration, and reflection mechanisms to answer mathematical
+# questions with accuracy, depth, and pedagogical clarity.
+# ═══════════════════════════════════════════════════════════════════════════════
 
 # ========== IMPORTS ==========
-# These are all the libraries we need for our multi-agent system
+# Core libraries for multi-agent orchestration, vector search, and UI rendering
 
-import os  # For file and environment variable operations
-import streamlit as st  # For creating the web interface (frontend)
+import os
+import streamlit as st
+
+# Language detection for multilingual support (optional dependency)
 try:
-    from langdetect import detect, DetectorFactory  # Language detection
-    DetectorFactory.seed = 0
+    from langdetect import detect, DetectorFactory
+    DetectorFactory.seed = 0  # Ensure consistent detection results
     _LANGDETECT_AVAILABLE = True
 except ImportError:
     _LANGDETECT_AVAILABLE = False
 
-# CrewAI imports - for building multi-agent system
+# CrewAI framework - Powers the hierarchical multi-agent system
 from crewai import Agent, Task, Crew, Process
-from crewai.tools import BaseTool  # Base class for creating custom tools
+from crewai.tools import BaseTool
 
-# LangChain imports - for RAG (Retrieval-Augmented Generation) implementation
-from langchain_community.embeddings import HuggingFaceEmbeddings  # Converts text to vectors
-from langchain_community.vectorstores import Chroma  # Vector database (ChromaDB)
-from langchain_community.document_loaders import TextLoader  # Loads text files
-from langchain_openai import ChatOpenAI  # OpenAI GPT integration
-from openai import OpenAI  # Fallback ChatGPT API
+# LangChain components - Enables RAG with vector embeddings and document retrieval
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_community.vectorstores import Chroma
+from langchain_community.document_loaders import TextLoader
+from langchain_openai import ChatOpenAI
+from openai import OpenAI
 
-from pydantic import Field  # For data validation in tools
+from pydantic import Field
 
 # ========== STREAMLIT SETUP ==========
-# This section creates the user interface (UI) using Streamlit
+# Configure the web interface and collect user inputs
 
-# Configure the web page settings
-st.set_page_config(page_title="Math Research Multi-Agent System", layout="wide")
+# Initialize Streamlit with wide layout for better content display
+st.set_page_config(page_title="Math Research Buddy | Ebru Kara", layout="wide")
 
-# Display the main title and description
-st.title("📚 Mathematical Research Multi-Agent System")
-st.markdown("**CrewAI-based system with RAG, Reflection, and Hierarchical Agents**")
+# Display main application title and description
+st.title("📚 Math Research Buddy")
+st.markdown("**Ebru Kara's multi-agent math companion with RAG and reflection.**")
 
-# Create a sidebar for configuration settings
+# Light styling refresh for a distinct look
+custom_css = """
+<style>
+:root {
+    --accent: #4b7bec;
+    --accent-2: #a78bfa;
+    --card: rgba(255, 255, 255, 0.05);
+}
+[data-testid="stAppViewContainer"] {
+    background: radial-gradient(circle at 10% 20%, rgba(71, 85, 105, 0.15), transparent 25%),
+                            radial-gradient(circle at 90% 10%, rgba(79, 70, 229, 0.12), transparent 25%),
+                            linear-gradient(135deg, #0b1220 0%, #0f172a 45%, #0b1220 100%);
+    color: #e5e7eb;
+}
+[data-testid="stSidebar"] {
+    background: #0b1020;
+}
+.stTextArea textarea, .stTextInput input {
+    background: #0f172a;
+    color: #e5e7eb;
+    border: 1px solid #1f2937;
+    border-radius: 10px;
+}
+.stButton button {
+    background: var(--accent);
+    border: 1px solid #1d4ed8;
+    color: #f8fafc;
+    border-radius: 12px;
+    box-shadow: 0 8px 20px rgba(79, 70, 229, 0.35);
+}
+.pill {
+    display: inline-block;
+    padding: 6px 12px;
+    margin-right: 8px;
+    margin-bottom: 8px;
+    border-radius: 999px;
+    background: var(--card);
+    color: #e5e7eb;
+    border: 1px solid rgba(255,255,255,0.08);
+    font-size: 0.9rem;
+}
+.card-lite {
+    padding: 12px 14px;
+    background: var(--card);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 14px;
+}
+</style>
+"""
+st.markdown(custom_css, unsafe_allow_html=True)
+
+# Sidebar: Configuration panel for API credentials and system overview
 with st.sidebar:
     st.header("⚙️ Configuration")
     
-    # Get OpenAI API key from user (required to use GPT models)
+    # Collect OpenAI API key from user (required for GPT model access)
     api_key = st.text_input("OpenAI API Key:", type="password")
     
-    # If no API key is entered, show warning and stop the app
+    # Stop execution if API key is missing (required dependency)
     if not api_key:
         st.warning("⚠️ Please enter your OpenAI API key to continue.")
-        st.stop()  # Prevents app from running without API key
+        st.stop()
     
-    st.divider()  # Visual separator
+    st.divider()
     
-    # Show the agent architecture to the user
-    st.markdown("### 🤖 Agent Architecture")
+    # Display the hierarchical agent team structure for transparency
+    st.markdown("### 🤖 Crew Snapshot")
     st.markdown("""
-    **Hierarchical Structure:**
-    - **Manager Agent** (Planner) - Coordinates all workers
-    - **RAG Agent** (Worker) - Searches knowledge base
-    - **Research Agent** (Worker) - Analyzes and explains
-    - **Reflection Agent** (Worker) - Quality checks
-    - **Summarization Agent** (Worker) - Final answer
+    - **Coordinator** keeps everyone on track
+    - **Context Scout** searches the local knowledge base
+    - **Deep Dive Analyst** builds the answer and computes when needed
+    - **Quality Coach** checks clarity and correctness
+    - **Voice & Clarity Editor** polishes the final reply
     """)
 
 # ========== RAG SETUP (ChromaDB) ==========
-# RAG = Retrieval-Augmented Generation
-# This means we search our knowledge base and use that info to generate better answers
+# Retrieval-Augmented Generation: Semantic search over mathematical knowledge base
+# Uses vector embeddings to find relevant context and enhance answer quality
 
-@st.cache_resource  # This decorator caches the function result so it only runs once
-def setup_rag_system():
+@st.cache_resource  # Cache the vector store to avoid expensive rebuilds on every app rerun
+def init_rag_store():
     """
-    Initialize the RAG system with ChromaDB vector database.
+    Initialize and return the ChromaDB vector store for semantic search.
+    
     This function:
-    1. Creates a knowledge base file with mathematical content
-    2. Converts text to vectors (embeddings)
-    3. Stores vectors in ChromaDB for fast similarity search
+    1. Creates the knowledge directory and seed file if missing
+    2. Loads mathematical text content from the knowledge base
+    3. Generates vector embeddings using HuggingFace model
+    4. Builds a persistent ChromaDB store for similarity search
+    
+    Returns:
+        Chroma: Vector database instance ready for semantic queries
     """
     
-    # STEP 1: Create knowledge directory if it doesn't exist
+    # Create knowledge directory if it doesn't exist
     if not os.path.exists("knowledge"):
-        os.makedirs("knowledge")  # Make the folder
+        os.makedirs("knowledge")
     
-    # STEP 2: Create knowledge base file with mathematical content
-    knowledge_file = "knowledge/math_knowledge.txt"
+    knowledge_path = "knowledge/math_knowledge.txt"
     
-    # If the file doesn't exist, create it with mathematical content
-    if not os.path.exists(knowledge_file):
-        with open(knowledge_file, "w", encoding="utf-8") as f:
-            # Write mathematical knowledge to the file
-            # This is our "knowledge base" that the RAG agent will search
+    # Generate seed knowledge base file with mathematical content (first-time setup)
+    if not os.path.exists(knowledge_path):
+        with open(knowledge_path, "w", encoding="utf-8") as f:
             f.write("""Calculus is a branch of mathematics focused on limits, functions, derivatives, integrals, and infinite series.
                     
 The derivative measures the rate of change of a function. For a function f(x), the derivative f'(x) represents 
@@ -113,68 +172,80 @@ rubber sheet geometry.
 Graph theory studies graphs as mathematical structures used to model pairwise relations between objects. 
 A graph consists of vertices connected by edges.""")
     
-    # STEP 3: Load the text file
-    loader = TextLoader(knowledge_file, encoding="utf-8")
-    docs = loader.load()  # Loads the file as documents
+    # Load text documents from the knowledge base file
+    loader = TextLoader(knowledge_path, encoding="utf-8")
+    docs = loader.load()
     
-    # STEP 4: Create embeddings (convert text to numerical vectors)
-    # We use HuggingFace's all-MiniLM-L6-v2 model which creates 384-dimensional vectors
-    # Each piece of text becomes a list of 384 numbers that captures its meaning
-    embedding = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
+    # Initialize HuggingFace embedding model for semantic vector generation
+    embedding_model = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
     
-    # STEP 5: Create ChromaDB vector database
-    # This stores our text as vectors and allows fast similarity search
-    # persist_directory="math_db" means it saves to disk (not just memory)
-    db = Chroma.from_documents(docs, embedding=embedding, persist_directory="math_db")
+    # Create ChromaDB vector store with embedded documents (persisted to disk)
+    db = Chroma.from_documents(docs, embedding=embedding_model, persist_directory="math_db")
     
-    return db  # Return the database so we can search it later
+    return db
 
-# Initialize RAG system when app starts (runs only once due to @st.cache_resource)
-vectordb = setup_rag_system()
+# Initialize the vector store (cached to prevent redundant processing)
+vector_store = init_rag_store()
 
 # ========== CREWAI TOOLS ==========
-# Tools are capabilities that agents can use to perform actions
-# We create 2 custom tools: RAG Search and Math Calculator
+# Custom agent tools that provide specialized capabilities to the agent team
 
+# ────────────────────────────────────────────────────────────────────────────
 # TOOL 1: RAG Search Tool
-# This tool allows agents to search our knowledge base
+# ────────────────────────────────────────────────────────────────────────────
+# Provides semantic search capability over the mathematical knowledge base
 class RAGSearchTool(BaseTool):
-    # Tool metadata
+    # Tool identification and description for agent understanding
     name: str = "RAG Search Tool"
     description: str = "Retrieval-Augmented Generation tool for searching mathematical knowledge base. Uses ChromaDB vector database to find relevant information."
     
     def _run(self, query: str) -> str:
         """
-        Search the knowledge base using vector similarity.
+        Execute semantic search against the knowledge base and return relevant passages.
         
-        How it works:
-        1. Takes the user's question (query)
-        2. Converts it to a vector
-        3. Finds the 3 most similar pieces of text in our knowledge base
-        4. Returns those pieces as context with relevance score
+        Args:
+            query: User's question or search terms
+            
+        Returns:
+            String containing retrieved context with relevance score, or guidance
+            to use general knowledge if no relevant information is found
         """
-        # Search ChromaDB for top 3 most similar documents with scores
-        results = vectordb.similarity_search_with_relevance_scores(query, k=3)
+        # Retrieve top 3 most similar documents from vector store with similarity scores
+        results = vector_store.similarity_search_with_relevance_scores(query, k=3)
         
+        # Handle case when no documents are found
         if not results:
             return "No relevant information found in knowledge base. Please use your general knowledge to answer the question."
         
-        # Check if the best match has low relevance (threshold: 0.3)
+        # Extract highest relevance score (0.0 = unrelated, 1.0 = perfect match)
         best_score = results[0][1] if results else 0
         
+        # Flag low-confidence results (score below 0.3 threshold)
         if best_score < 0.3:
             return f"Knowledge base search found low relevance results (score: {best_score:.2f}). The information may not be directly relevant. Consider using general knowledge to supplement the answer."
         
-        # Combine the results into one string
+        # Combine all retrieved passages into a single context string
         context = "\n\n".join([doc.page_content for doc, score in results])
         
-        # Return the retrieved knowledge with relevance indicator
+        # Return formatted context with confidence indicator
         return f"Retrieved Knowledge (relevance score: {best_score:.2f}):\n{context}"
 
-# Lightweight, direct RAG helper returning score and context
-def rag_query(query: str):
+# Helper function for programmatic RAG queries outside of agent tool calls
+def run_rag_query(query: str):
+    """
+    Execute a RAG search and return structured results.
+    
+    This utility function is used for pre-flight checks before agent execution
+    to determine if fallback GPT should be used when RAG confidence is low.
+    
+    Args:
+        query: Search query string
+        
+    Returns:
+        Dictionary with 'score' (float, 0.0-1.0) and 'context' (combined passages)
+    """
     try:
-        results = vectordb.similarity_search_with_relevance_scores(query, k=3)
+        results = vector_store.similarity_search_with_relevance_scores(query, k=3)
         if not results:
             return {"score": 0.0, "context": ""}
         best_score = results[0][1]
@@ -183,135 +254,157 @@ def rag_query(query: str):
     except Exception:
         return {"score": 0.0, "context": ""}
 
+# ────────────────────────────────────────────────────────────────────────────
 # TOOL 2: Math Calculator Tool
-# This tool allows agents to perform mathematical calculations
+# ────────────────────────────────────────────────────────────────────────────
+# Enables agents to perform arithmetic calculations during problem solving
 class MathCalculatorTool(BaseTool):
-    # Tool metadata
+    # Tool identification and description for agent understanding
     name: str = "Math Calculator Tool"
     description: str = "Simple calculator tool for basic mathematical operations. Supports +, -, *, /, ** (power), and parentheses."
     
     def _run(self, expression: str) -> str:
         """
-        Calculate a mathematical expression safely.
+        Safely evaluate mathematical expressions using sandboxed environment.
         
-        Example: "2 + 2" returns "Calculation result: 4"
-        Example: "5 ** 2" returns "Calculation result: 25"
+        Args:
+            expression: Mathematical expression string (e.g., "2 + 2", "5 ** 2")
+            
+        Returns:
+            Formatted string with calculation result or error message
         """
         try:
-            # Safe evaluation for basic math
-            # {"__builtins__": {}} prevents dangerous operations
-            # Only allows basic math: +, -, *, /, **, ()
+            # Execute in restricted scope (no builtins) for security
             result = eval(expression, {"__builtins__": {}}, {})
             return f"Calculation result: {result}"
         except Exception as e:
-            # If there's an error (like invalid syntax), return error message
+            # Return detailed error information for debugging
             return f"Error in calculation: {str(e)}"
 
 # ========== CREWAI AGENTS ==========
-# Agents are AI entities with specific roles and capabilities
-# We create 5 agents: 1 Manager (Planner) + 4 Workers
+# Build the specialized agent team: 1 Manager + 4 Worker agents
+# Each agent has a unique role, expertise, and set of tools
 
-def create_agents(api_key: str):
+def build_agents(api_key: str):
     """
-    Create the multi-agent system with hierarchical structure.
+    Construct and configure the hierarchical multi-agent team.
     
-    Hierarchy:
-    - Manager Agent (at top) coordinates everything
-    - 4 Worker Agents (below) do specialized tasks
+    The team consists of:
+    - 1 Manager (Coordinator) - Delegates and synthesizes
+    - 4 Workers (Specialists) - Execute specific tasks
     
-    Returns a dictionary with all 5 agents
+    Args:
+        api_key: OpenAI API key for GPT model access
+        
+    Returns:
+        Dictionary mapping role identifiers to Agent instances
     """
     
-    # Set OpenAI API key as environment variable
-    # CrewAI needs this to access GPT models
+    # Configure OpenAI credentials for all agents
     os.environ["OPENAI_API_KEY"] = api_key
     
-    # Create instances of our custom tools
-    rag_tool = RAGSearchTool()  # For searching knowledge base
-    calc_tool = MathCalculatorTool()  # For calculations
+    # Initialize tool instances that agents will use
+    rag_tool = RAGSearchTool()
+    calc_tool = MathCalculatorTool()
     
-    # AGENT 1: RAG Agent (Worker) - Retrieves information from knowledge base
-    rag_agent = Agent(
-        role="Knowledge Retrieval Specialist",
-        goal="Retrieve relevant mathematical information from the knowledge base using RAG, and indicate when knowledge base lacks information",
-        backstory="""You are an expert at searching and retrieving information from 
-        mathematical knowledge bases. You use vector similarity search to find the most 
-        relevant content for any mathematical query. When the knowledge base doesn't contain 
-        relevant information, you clearly indicate this so other agents can use their general knowledge.""",
+    # ────────────────────────────────────────────────────────────────────────
+    # AGENT 1: Context Scout (Worker)
+    # ────────────────────────────────────────────────────────────────────────
+    # Role: Search the vector database and retrieve relevant mathematical context
+    # Tools: RAG Search Tool
+    retrieval_agent = Agent(
+        role="Context Scout",
+        goal="Surface the best math snippets from the local knowledge base using RAG and flag gaps when context is weak",
+        backstory="""You are the scout for Ebru Kara's math buddy. You comb through the local notes, return only the most relevant context, and speak up when the knowledge base is thin so others can lean on general math expertise.""",
         tools=[rag_tool],
         verbose=True,
         allow_delegation=False
     )
     
-    # AGENT 2: Research Agent (Worker) - Performs deep research and analysis
-    research_agent = Agent(
-        role="Mathematical Research Analyst",
-        goal="Conduct thorough research and analysis on mathematical topics using both retrieved knowledge and general mathematical expertise",
-        backstory="""You are a mathematical research analyst with deep expertise in various 
-        branches of mathematics. You analyze mathematical concepts and provide detailed 
-        explanations. When the knowledge base provides relevant information, you use it as 
-        primary source. When the knowledge base lacks information or has low relevance, you 
-        confidently use your extensive general mathematical knowledge to provide accurate and 
-        comprehensive answers. You can perform calculations when needed.""",
+    # ────────────────────────────────────────────────────────────────────────
+    # AGENT 2: Deep Dive Analyst (Worker)
+    # ────────────────────────────────────────────────────────────────────────
+    # Role: Analyze questions and generate detailed mathematical explanations
+    # Tools: Math Calculator Tool
+    analysis_agent = Agent(
+        role="Deep Dive Analyst",
+        goal="Blend retrieved context with solid math reasoning to craft clear, step-by-step explanations",
+        backstory="""You handle the heavy lifting for Ebru Kara's project: reason through problems, compute when necessary, and keep explanations grounded in both the pulled context and solid math fundamentals.""",
         tools=[calc_tool],
         verbose=True,
         allow_delegation=False
     )
     
-    # AGENT 3: Reflection Agent (Worker) - Evaluates quality and suggests improvements
-    reflection_agent = Agent(
-        role="Quality Assurance & Reflection Specialist",
-        goal="Evaluate the quality, accuracy, and completeness of mathematical answers",
-        backstory="""You are a meticulous quality assurance specialist who evaluates 
-        mathematical content for clarity, completeness, accuracy, and pedagogical value. 
-        You provide constructive feedback and suggest improvements.""",
+    # ────────────────────────────────────────────────────────────────────────
+    # AGENT 3: Quality Coach (Worker)
+    # ────────────────────────────────────────────────────────────────────────
+    # Role: Review answers for accuracy, clarity, and completeness
+    # Tools: None (uses analytical reasoning)
+    review_agent = Agent(
+        role="Quality Coach",
+        goal="Stress-test answers for accuracy, clarity, completeness, and teachability",
+        backstory="""You review every draft with a teacher's eye—tightening reasoning, spotting gaps, and nudging the team toward clearer, more helpful math explanations for Ebru Kara's users.""",
         verbose=True,
         allow_delegation=False
     )
     
-    # AGENT 4: Summarization Agent (Worker) - Creates concise summaries
-    summarization_agent = Agent(
-        role="Content Summarization Expert",
-        goal="Create clear, concise, and well-structured summaries of mathematical research",
-        backstory="""You are an expert at distilling complex mathematical information 
-        into clear, understandable summaries. You organize information logically and 
-        present it in an accessible manner.""",
+    # ────────────────────────────────────────────────────────────────────────
+    # AGENT 4: Voice & Clarity Editor (Worker)
+    # ────────────────────────────────────────────────────────────────────────
+    # Role: Synthesize feedback and create polished final answers
+    # Tools: None (uses synthesis and writing skills)
+    summary_agent = Agent(
+        role="Voice & Clarity Editor",
+        goal="Deliver a polished, approachable final answer that still respects the math",
+        backstory="""You rewrite the team's work so it sounds like a friendly explainer: concise, structured, and faithful to the math, tailored for Ebru Kara's audience.""",
         verbose=True,
         allow_delegation=False
     )
     
-    # AGENT 5: Manager Agent (Planner) - Coordinates all workers
-    manager_agent = Agent(
-        role="Research Coordinator & Project Manager",
-        goal="Coordinate the research team to provide comprehensive mathematical answers",
-        backstory="""You are an experienced research coordinator who manages a team of 
-        specialists. You delegate tasks effectively, ensure quality standards, and 
-        synthesize team outputs into coherent responses.""",
+    # ────────────────────────────────────────────────────────────────────────
+    # AGENT 5: Research Conductor (Manager)
+    # ────────────────────────────────────────────────────────────────────────
+    # Role: Orchestrate the entire workflow and delegate to specialists
+    # Tools: Can delegate to all worker agents
+    coordinator_agent = Agent(
+        role="Research Conductor",
+        goal="Keep the crew aligned and ensure the best possible answer reaches the user",
+        backstory="""You orchestrate the team for Ebru Kara's app: delegate smartly, keep timelines tight, and assemble the clearest possible response from the specialists' work.""",
         verbose=True,
         allow_delegation=True
     )
     
     return {
-        "rag": rag_agent,
-        "research": research_agent,
-        "reflection": reflection_agent,
-        "summarization": summarization_agent,
-        "manager": manager_agent
+        "rag": retrieval_agent,
+        "research": analysis_agent,
+        "reflection": review_agent,
+        "summarization": summary_agent,
+        "manager": coordinator_agent
     }
 
 # ========== CREWAI TASKS ==========
-def detect_language(question: str):
-    """Detect language code and human readable name. Fallback to English if unavailable."""
+# Task generation and language detection utilities
+
+def detect_language_info(question: str):
+    """
+    Identify the language of the user's question for multilingual support.
+    
+    Args:
+        question: User's input text
+        
+    Returns:
+        Tuple of (language_code, language_name), defaults to ("en", "English")
+    """
     if not question.strip():
         return "en", "English"
     if _LANGDETECT_AVAILABLE:
         try:
-            code = detect(question)
+            language_code = detect(question)
         except Exception:
-            code = "en"
+            language_code = "en"
     else:
-        code = "en"
-    names = {
+        language_code = "en"
+    language_names = {
         "en": "English",
         "tr": "Turkish",
         "fr": "French",
@@ -326,42 +419,69 @@ def detect_language(question: str):
         "ko": "Korean",
         "pt": "Portuguese"
     }
-    return code, names.get(code, "English")
+    return language_code, language_names.get(language_code, "English")
 
-def create_tasks(question: str, agents: dict, lang_code: str, lang_name: str, rag_result: dict, memory_prefs: str):
-    """Create tasks for the crew based on the research question, enforcing response language."""
+def build_tasks(question: str, agents: dict, lang_code: str, lang_name: str, rag_result: dict, memory_notes: str):
+    """
+    Generate the task sequence for the agent crew to execute.
+    
+    Creates four sequential tasks that implement the research workflow:
+    1. RAG context retrieval
+    2. Research and analysis
+    3. Quality review and reflection
+    4. Final synthesis and summarization
+    
+    Args:
+        question: User's mathematical question
+        agents: Dictionary of configured agents
+        lang_code: Language code (e.g., "en", "tr")
+        lang_name: Human-readable language name
+        rag_result: Pre-computed RAG search results
+        memory_notes: User preferences and feedback from previous sessions
+        
+    Returns:
+        List of Task objects in execution order
+    """
     language_instruction = f"Respond strictly in {lang_name}. If source context is in another language, translate faithfully preserving technical accuracy." if lang_code != "en" else "Respond in clear English."
 
-    # Load recent feedback to guide improvements
-    feedback_note = memory_prefs
+    # Incorporate user preferences and feedback for continuous improvement
+    feedback_notes = memory_notes
     
-    # Task 1: Knowledge Retrieval (RAG)
-    rag_context_str = "No relevant knowledge found." if (rag_result.get("score", 0) < 0.3 or not rag_result.get("context")) else f"Retrieved Knowledge (relevance {rag_result['score']:.2f}):\n{rag_result['context']}"
+    # ────────────────────────────────────────────────────────────────────────
+    # Task 1: Knowledge Retrieval via RAG
+    # ────────────────────────────────────────────────────────────────────────
+    rag_context_text = "No relevant knowledge found." if (rag_result.get("score", 0) < 0.3 or not rag_result.get("context")) else f"Retrieved Knowledge (relevance {rag_result['score']:.2f}):\n{rag_result['context']}"
     rag_task = Task(
-        description=f"""RAG context prepared for question: {question}\n{rag_context_str}\n{language_instruction}""",
+        description=f"""RAG context prepared for question: {question}\n{rag_context_text}\n{language_instruction}""",
         agent=agents["rag"],
         expected_output="RAG context acknowledged"
     )
     
-    # Task 2: Research & Analysis
+    # ────────────────────────────────────────────────────────────────────────
+    # Task 2: Research and Analysis
+    # ────────────────────────────────────────────────────────────────────────
     research_task = Task(
-        description=f"""Answer comprehensively: {question}\n\nUse provided RAG context if relevance is high (>=0.3). Otherwise rely on general mathematical knowledge. Perform calculations when needed. Provide step-by-step derivations where applicable. {language_instruction}{feedback_note}""",
+        description=f"""Answer comprehensively: {question}\n\nUse provided RAG context if relevance is high (>=0.3). Otherwise rely on general mathematical knowledge. Perform calculations when needed. Provide step-by-step derivations where applicable. {language_instruction}{feedback_notes}""",
         agent=agents["research"],
         expected_output="Detailed mathematical explanation with examples and optional derivations",
         context=[rag_task]
     )
     
-    # Task 3: Quality Reflection
+    # ────────────────────────────────────────────────────────────────────────
+    # Task 3: Quality Review and Reflection
+    # ────────────────────────────────────────────────────────────────────────
     reflection_task = Task(
-        description=f"""Evaluate the research answer for:\n1. Accuracy of mathematical content\n2. Clarity of explanation\n3. Completeness of coverage\n4. Pedagogical effectiveness\nProvide specific improvement suggestions. {language_instruction}{feedback_note}""",
+        description=f"""Evaluate the research answer for:\n1. Accuracy of mathematical content\n2. Clarity of explanation\n3. Completeness of coverage\n4. Pedagogical effectiveness\nProvide specific improvement suggestions. {language_instruction}{feedback_notes}""",
         agent=agents["reflection"],
         expected_output="Quality evaluation with improvement suggestions",
         context=[research_task]
     )
     
-    # Task 4: Final Summarization
+    # ────────────────────────────────────────────────────────────────────────
+    # Task 4: Final Synthesis and Summarization
+    # ────────────────────────────────────────────────────────────────────────
     summary_task = Task(
-        description=f"""Create a final, polished answer that:\n1. Incorporates the reflection feedback\n2. Is clear and well-structured\n3. Provides complete information\n4. Is accessible to the target audience\nOutput language requirement: {language_instruction}{feedback_note}""",
+        description=f"""Create a final, polished answer that:\n1. Incorporates the reflection feedback\n2. Is clear and well-structured\n3. Provides complete information\n4. Is accessible to the target audience\nOutput language requirement: {language_instruction}{feedback_notes}""",
         agent=agents["summarization"],
         expected_output="Final polished answer",
         context=[research_task, reflection_task]
@@ -370,29 +490,48 @@ def create_tasks(question: str, agents: dict, lang_code: str, lang_name: str, ra
     return [rag_task, research_task, reflection_task, summary_task]
 
 # ========== MAIN UI ==========
+# User interface for question input, result display, and feedback collection
+
 st.markdown("---")
 
-# Initialize session state for persisting results
+# Initialize session state variables to persist results across reruns
 if "last_result" not in st.session_state:
     st.session_state.last_result = None
 if "last_question" not in st.session_state:
     st.session_state.last_question = None
 
-col1, col2 = st.columns([2, 1])
+main_col, side_col = st.columns([2, 1])
 
-with col1:
-    question = st.text_area(
+# Prefill state for the question box and quick presets
+if "question_input" not in st.session_state:
+    st.session_state.question_input = "Explain detailed What is the smallest number between 2, 5, and 8"
+
+with main_col:
+    st.markdown("#### 🚀 Ask or pick a quick preset")
+    preset_cols = st.columns(3)
+    presets = [
+        "Explain the Pythagorean theorem in simple terms.",
+        "What is a matrix inverse and when does it exist?",
+        "How does the chain rule work?"
+    ]
+    for col, preset in zip(preset_cols, presets):
+        if col.button(preset):
+            st.session_state.question_input = preset
+            st.rerun()
+
+    question_text = st.text_area(
         "Enter your mathematical research question:",
-        "What is a derivative and how is it calculated?",
-        height=100
+        value=st.session_state.question_input,
+        key="question_input",
+        height=120
     )
-    lang_code, lang_name = detect_language(question)
+    lang_code, lang_name = detect_language_info(question_text)
     if _LANGDETECT_AVAILABLE:
         st.caption(f"Detected language: {lang_name} ({lang_code})")
     else:
         st.caption("Language detection library not installed; defaulting to English.")
 
-with col2:
+with side_col:
     st.markdown("### 📊 RAG Performance Metrics")
     st.markdown("""
     **Measures Used:**
@@ -402,7 +541,7 @@ with col2:
     - Response Time
     """)
     st.markdown("### 🧠 Memory Preferences")
-    # Show brief memory summary
+    # Display user's saved preferences from previous sessions
     try:
         mem_path = os.path.join("db", "memory.json")
         if os.path.exists(mem_path):
@@ -418,7 +557,7 @@ with col2:
     except Exception:
         st.caption("Memory unavailable.")
     
-    # Show recent feedback entries
+    # Show history of user feedback from past interactions
     with st.expander("📜 Recent Feedback"):
         try:
             import json as _json
@@ -442,15 +581,21 @@ with col2:
         except Exception:
             st.caption("Unable to load feedback.")
 
+# ────────────────────────────────────────────────────────────────────────────
+# RESEARCH EXECUTION WORKFLOW
+# ────────────────────────────────────────────────────────────────────────────
 if st.button("🚀 Start Research", type="primary"):
+    # Step 1: Initialize the agent team
     with st.spinner("🤖 Initializing multi-agent system..."):
-        agents = create_agents(api_key)
+        agents = build_agents(api_key)
     
+    # Step 2: Prepare tasks with RAG context and user preferences
     with st.spinner("📋 Creating tasks..."):
-        # Query RAG to decide fallback
-        rag_result = rag_query(question)
-        # Load memory prefs and recent feedback notes
-        def load_memory_prefs():
+        # Execute RAG query to assess knowledge base relevance
+        rag_result = run_rag_query(question_text)
+        
+        # Load user preferences and feedback from memory
+        def load_memory_notes():
             try:
                 import json
                 os.makedirs("db", exist_ok=True)
@@ -464,11 +609,11 @@ if st.button("🚀 Start Research", type="primary"):
                     prefs = data.get("preferences", {})
                     if prefs:
                         prefs_note = "\n\nUser preferences: " + "; ".join([f"{k}={v}" for k, v in prefs.items()])
-                    # Add explicit style and tone instructions
+                    # Include style and tone directives for agents
                     style = prefs.get("style", "balanced")
                     tone = prefs.get("tone", "neutral")
                     prefs_note += f"\n\nAnswer style: {style}. Tone: {tone}."
-                # Incorporate recent feedback comments
+                # Include recent feedback comments for continuous improvement
                 if os.path.exists(feedback_path):
                     recent_comments = []
                     with open(feedback_path, "r", encoding="utf-8") as f:
@@ -488,10 +633,11 @@ if st.button("🚀 Start Research", type="primary"):
             except Exception:
                 return ""
 
-        tasks = create_tasks(question, agents, lang_code, lang_name, rag_result, load_memory_prefs())
+        tasks = build_tasks(question_text, agents, lang_code, lang_name, rag_result, load_memory_notes())
     
+    # Step 3: Execute the multi-agent workflow
     with st.spinner("🔄 Agents working (this may take 1-2 minutes)..."):
-        # Create Crew with hierarchical process
+        # Create crew with hierarchical process (Manager delegates to Workers)
         crew = Crew(
             agents=list(agents.values()),
             tasks=tasks,
@@ -500,21 +646,22 @@ if st.button("🚀 Start Research", type="primary"):
             verbose=True
         )
         
-        # Execute the crew
+        # Start crew execution and wait for completion
         result = crew.kickoff()
     
-    # Convert CrewOutput to string for storage
+    # Convert crew output to string format for storage
     result_str = str(result)
     
-    # Store in session state for feedback persistence
+    # Save results to session state for feedback collection
     st.session_state.last_result = result_str
-    st.session_state.last_question = question
+    st.session_state.last_question = question_text
 
-    # If RAG confidence is low, add fallback enrichment via ChatGPT API
+    # Step 4: Generate fallback answer if RAG confidence is insufficient
+    # When RAG score < 0.3, use direct GPT call for better answer quality
     try:
         if rag_result.get("score", 0) < 0.3:
             client = OpenAI(api_key=api_key)
-            # Load style and tone from memory for fallback
+            # Apply user's style and tone preferences to fallback response
             style_pref = "balanced"
             tone_pref = "neutral"
             try:
@@ -528,7 +675,7 @@ if st.button("🚀 Start Research", type="primary"):
             except Exception:
                 pass
             prompt = (
-                f"Question: {question}\n\n"
+                f"Question: {question_text}\n\n"
                 f"RAG context (may be low relevance):\n{rag_result.get('context','')}\n\n"
                 f"Provide a clear, accurate mathematical explanation with derivations and examples.\n"
                 f"Use a {style_pref} style and {tone_pref} tone."
@@ -539,38 +686,44 @@ if st.button("🚀 Start Research", type="primary"):
                 temperature=0.2,
             )
             fallback_answer = completion.choices[0].message.content
-            # Combine reflection output with fallback answer if crew result is weak
+            # Replace crew result with higher-quality fallback answer
             result_str = fallback_answer.strip() + "\n\n---\n(Enhanced with fallback LLM due to low RAG confidence)"
-            st.session_state.last_result = result_str  # Update session state with fallback
+            st.session_state.last_result = result_str
     except Exception:
         pass
     
-    # Display results
+    # Notify user of successful completion
     st.success("✅ Research Complete!")
 
-# Display last result if available
+# ────────────────────────────────────────────────────────────────────────────
+# RESULT DISPLAY SECTION
+# ────────────────────────────────────────────────────────────────────────────
+# Display the final answer when available
 if st.session_state.last_result:
     st.markdown("---")
     st.markdown("### 📝 Final Answer")
     st.markdown(st.session_state.last_result)
     
-    # Show agent outputs in expandable sections
+    # Show detailed agent execution flow for transparency
     with st.expander("🔍 View Agent Workflow Details"):
         st.markdown("#### Agent Execution Flow:")
         st.markdown("""
-        1. **RAG Agent** → Retrieved knowledge from ChromaDB
-        2. **Research Agent** → Analyzed and provided detailed answer
-        3. **Reflection Agent** → Evaluated quality and suggested improvements
-        4. **Summarization Agent** → Created final polished response
-        5. **Manager Agent** → Coordinated the entire workflow
+        1. **Context Scout** → Retrieves knowledge from ChromaDB
+        2. **Deep Dive Analyst** → Analyzes and drafts the answer
+        3. **Quality Coach** → Evaluates accuracy and clarity
+        4. **Voice & Clarity Editor** → Polishes the final response
+        5. **Research Conductor** → Coordinates the entire workflow
         """)
 
-# Feedback section - always visible when there's a result
+# ────────────────────────────────────────────────────────────────────────────
+# FEEDBACK COLLECTION SECTION
+# ────────────────────────────────────────────────────────────────────────────
+# Collect user feedback and preferences for continuous system improvement
 if st.session_state.last_result:
     st.markdown("---")
     st.markdown("### 💬 Provide Feedback")
     
-    # Style and tone preferences
+    # Preference controls for future answer generation
     st.markdown("#### 🧩 Preferred Answer Style")
     colp1, colp2 = st.columns(2)
     with colp1:
@@ -602,7 +755,8 @@ if st.session_state.last_result:
             }
             with open(os.path.join("db", "feedback.jsonl"), "a", encoding="utf-8") as f:
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-            # Update tiny memory database
+            
+            # Update the preference memory store with user selections
             mem_path = os.path.join("db", "memory.json")
             memory = {"preferences": {}}
             if os.path.exists(mem_path):
@@ -612,41 +766,38 @@ if st.session_state.last_result:
                     except Exception:
                         memory = {"preferences": {}}
             prefs = memory.setdefault("preferences", {})
-            # Simple adaptive preference updates
+            
+            # Track feedback trends with simple counters
             prefs["likes_detail"] = int(prefs.get("likes_detail", 0)) + (1 if helpful else 0)
             prefs["wants_more_clarity"] = int(prefs.get("wants_more_clarity", 0)) + (1 if not_helpful else 0)
             if comments:
                 prefs["last_comment"] = comments
-            # Persist selected style/tone to drive future prompts
+            
+            # Store style and tone preferences to influence future responses
             prefs["style"] = style
             prefs["tone"] = tone
             with open(mem_path, "w", encoding="utf-8") as f:
                 json.dump(memory, f, ensure_ascii=False, indent=2)
             
-            # Show success and indicate memory update
+            # Display confirmation message to user
             feedback_type = "👍 Helpful" if helpful else "👎 Not Helpful"
             st.success(f"✅ Feedback '{feedback_type}' saved! Memory updated with your preferences (style: {style}, tone: {tone}).")
             st.info("🔄 Next time you ask a question, the system will adapt based on your feedback.")
             
-            # Force sidebar refresh by rerunning
+            # Refresh the page to show updated preferences in sidebar
             st.rerun()
         except Exception as e:
             st.error(f"Failed to save feedback: {e}")
 
 # ========== FOOTER ==========
+# System documentation and architecture overview
+
 st.markdown("---")
 st.markdown("""
 ### 🏗️ System Architecture
-**Multi-Agent Design:**
-- **Hierarchical Model**: Manager (Planner) + 4 Workers
-- **RAG Implementation**: ChromaDB with HuggingFace embeddings
-- **Reflection**: Quality assurance with introspection
-- **Tools**: RAG Search Tool, Math Calculator Tool
-- **Framework**: CrewAI + LangChain + Streamlit
-
-**AI Principles Considered:**
-- **Privacy**: No user data stored permanently
-- **Fairness**: Equal treatment of all queries
-- **Explainability**: Clear agent workflow visible
-- **Responsible AI**: Transparent decision-making process
+**Crew:** Research Conductor, Context Scout, Deep Dive Analyst, Quality Coach, Voice & Clarity Editor
+**Stack:** Streamlit UI · CrewAI orchestration · LangChain RAG · ChromaDB + HuggingFace embeddings
+**Reflection:** Built-in quality check before the final polish
+**Data location:** Local knowledge in `knowledge/`, vector DB in `math_db/`, feedback in `db/`
+**Creator:** Ebru Kara
 """)

@@ -1,0 +1,6 @@
+Quick notes on limits for Ebru's math buddy:
+- A limit describes what f(x) approaches as x moves toward a value a, written lim_{x->a} f(x).
+- If left-hand and right-hand limits match, the two-sided limit exists.
+- Common pattern: lim_{x->0} (sin x)/x = 1, proven with the squeeze theorem.
+- Indeterminate forms like 0/0 or ∞/∞ often need algebraic simplification or L'Hospital's rule.
+- Continuity at a point a means f(a) is defined, the limit exists, and limit = f(a).
